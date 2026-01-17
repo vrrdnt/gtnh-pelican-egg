@@ -1,0 +1,101 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PANEL",
+    "meta": {
+        "version": "PLCN_v3",
+        "update_url": null
+    },
+    "exported_at": "2026-01-17T14:38:18+00:00",
+    "name": "GregTech: New Horizons (GTNH)",
+    "author": "will.arctic@gmail.com",
+    "uuid": "d76b063c-6242-4e3b-b1a1-df8e7af6ddc5",
+    "description": "GregTech: New Horizons (GTNH) modpack server using official GTNH ServerPacks (Java 17-25 builds). Supports selecting a specific GTNH version or automatically installing the latest on reinstall.",
+    "image": null,
+    "tags": [
+        "minecraft",
+        "gtnh",
+        "modpack"
+    ],
+    "features": [
+        "eula",
+        "java_version",
+        "pid_limit"
+    ],
+    "docker_images": {
+        "Java 21": "ghcr.io/pelican-eggs/yolks:java_21",
+        "Java 17": "ghcr.io/pelican-eggs/yolks:java_17"
+    },
+    "file_denylist": [],
+    "startup_commands": {
+        "Default": "java -Xms128M -XX:MaxRAMPercentage=95.0 -Dterminal.jline=false -Dterminal.ansi=true {{JAVA_ADDITIONAL_ARGS}} -jar {{SERVER_JARFILE}} nogui"
+    },
+    "config": {
+        "files": "{\n    \"server.properties\": {\n        \"parser\": \"properties\",\n        \"find\": {\n            \"server-ip\": \"\",\n            \"server-port\": \"{{server.allocations.default.port}}\",\n            \"query.port\": \"{{server.allocations.default.port}}\"\n        }\n    }\n}",
+        "startup": "{\n    \"done\": \")! For help, type \"\n}",
+        "logs": "[]",
+        "stop": "stop"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\nset -euo pipefail\n\n# GTNH ServerPack installer/updater\n# Server Files: /mnt/server\n\napt update\napt install -y curl ca-certificates unzip wget\n\nmkdir -p /mnt/server\ncd /mnt/server\n\nINDEX_URL=\"https://downloads.gtnewhorizons.com/ServerPacks/\"\nJAVA_SUFFIX=\"Java_17-25\"\nVERSION=\"$(echo \"${GTNH_VERSION:-latest}\" | tr -d ' ')\"\nMODE=\"$(echo \"${GTNH_INSTALL_MODE:-update}\" | tr -d ' ')\"\n\nif [[ -z \"${VERSION}\" ]]; then\n  VERSION=\"latest\"\nfi\n\nif [[ \"${MODE}\" != \"update\" && \"${MODE}\" != \"wipe\" ]]; then\n  echo \"Invalid GTNH_INSTALL_MODE='${MODE}'. Valid: update, wipe\"\n  exit 1\nfi\n\n# Determine target server pack file\nif [[ \"${VERSION}\" == \"latest\" ]]; then\n  PACK_FILE=\"$(\n    curl -fsSL \"${INDEX_URL}\" \\\n      | grep -oE \"GT_New_Horizons_[0-9]+\\.[0-9]+\\.[0-9]+_Server_${JAVA_SUFFIX}\\.zip\" \\\n      | sort -V \\\n      | tail -n 1\n  )\"\n  if [[ -z \"${PACK_FILE}\" ]]; then\n    echo \"Failed to resolve latest GTNH ServerPack (${JAVA_SUFFIX}).\"\n    exit 1\n  fi\n  RESOLVED_VERSION=\"$(echo \"${PACK_FILE}\" | sed -E \"s/^GT_New_Horizons_([0-9]+\\.[0-9]+\\.[0-9]+)_Server_${JAVA_SUFFIX}\\.zip$/\\1/\")\"\nelse\n  if [[ ! \"${VERSION}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then\n    echo \"GTNH_VERSION must be 'latest' or a SemVer like 2.8.4 (got '${VERSION}').\"\n    exit 1\n  fi\n  PACK_FILE=\"GT_New_Horizons_${VERSION}_Server_${JAVA_SUFFIX}.zip\"\n  if ! curl -fsSL \"${INDEX_URL}\" | grep -q \"${PACK_FILE}\"; then\n    echo \"Server pack not found: ${PACK_FILE}\"\n    echo \"Note: ${JAVA_SUFFIX} ServerPacks start at GTNH 2.8.0. Choose 2.8.0+ or set GTNH_VERSION=latest.\"\n    exit 1\n  fi\n  RESOLVED_VERSION=\"${VERSION}\"\nfi\n\nPACK_URL=\"${INDEX_URL}${PACK_FILE}\"\n\necho \"== GTNH ServerPack selection ==\"\necho \"Mode:     ${MODE}\"\necho \"Version:  ${VERSION}  (resolved: ${RESOLVED_VERSION})\"\necho \"Pack:     ${PACK_FILE}\"\necho \"URL:      ${PACK_URL}\"\necho \"================================\"\n\n# Determine world folder name (default 'world')\nLEVEL_NAME=\"world\"\nif [[ -f server.properties ]]; then\n  LEVEL_NAME=\"$(grep -E '^level-name=' server.properties | cut -d= -f2- || true)\"\n  if [[ -z \"${LEVEL_NAME}\" ]]; then\n    LEVEL_NAME=\"world\"\n  fi\nfi\n\nBACKUP_DIR=\"/mnt/server/.gtnh-backup\"\nCACHE_DIR=\"/mnt/server/.gtnh-cache\"\nEXTRACT_DIR=\"/mnt/server/.gtnh-extract\"\n\nmkdir -p \"${BACKUP_DIR}\" \"${CACHE_DIR}\"\nrm -rf \"${EXTRACT_DIR}\"\nmkdir -p \"${EXTRACT_DIR}\"\n\npreserve_file() {\n  local f=\"$1\"\n  if [[ -f \"${f}\" ]]; then\n    echo \"Preserving file: ${f}\"\n    mv \"${f}\" \"${BACKUP_DIR}/\"\n  fi\n}\n\npreserve_dir() {\n  local d=\"$1\"\n  if [[ -d \"${d}\" ]]; then\n    echo \"Preserving dir: ${d}\"\n    mv \"${d}\" \"${BACKUP_DIR}/\"\n  fi\n}\n\nif [[ \"${MODE}\" == \"wipe\" ]]; then\n  echo \"Wiping /mnt/server (MODE=wipe)\"\n  rm -rf /mnt/server/*\nelse\n  echo \"Updating in place (MODE=update)\"\n  preserve_dir \"${LEVEL_NAME}\"\n\n  # Common server identity/config files\n  preserve_file \"server.properties\"\n  preserve_file \"eula.txt\"\n  preserve_file \"ops.txt\"\n  preserve_file \"whitelist.txt\"\n  preserve_file \"banned-players.json\"\n  preserve_file \"banned-ips.json\"\n  preserve_file \"ops.json\"\n  preserve_file \"whitelist.json\"\n  preserve_file \"usercache.json\"\n\n  # Replace the folders referenced by the GTNH Server Update guide\n  rm -rf config journeymap libraries mods serverutilities\nfi\n\n# Download + extract to a temporary directory first (handles zips that contain a top-level folder)\nTMP_ZIP=\"${CACHE_DIR}/gtnh-serverpack.zip\"\nTMP_DIR=\"${EXTRACT_DIR}\"\n\necho \"Downloading ServerPack (this can take a while)...\"\nwget -O \"${TMP_ZIP}\" --progress=dot:mega \"${PACK_URL}\"\necho \"\"\n\necho \"Extracting ServerPack...\"\nunzip -oq \"${TMP_ZIP}\" -d \"${TMP_DIR}\"\nrm -f \"${TMP_ZIP}\"\n\n# If the zip contains a single top-level directory, treat that as the root\nROOT_DIR=\"${TMP_DIR}\"\ntop_dirs_count=\"$(find \"${TMP_DIR}\" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')\"\ntop_files_count=\"$(find \"${TMP_DIR}\" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')\"\nif [[ \"${top_dirs_count}\" == \"1\" && \"${top_files_count}\" == \"0\" ]]; then\n  ROOT_DIR=\"$(find \"${TMP_DIR}\" -mindepth 1 -maxdepth 1 -type d | head -n 1)\"\nfi\n\necho \"Copying files into /mnt/server...\"\ncp -a \"${ROOT_DIR}/.\" /mnt/server/\n\nrm -rf \"${TMP_DIR}\"\n\n# Restore preserved data (update mode)\nif [[ \"${MODE}\" == \"update\" ]]; then\n  if [[ -d \"${BACKUP_DIR}/${LEVEL_NAME}\" ]]; then\n    echo \"Restoring world dir: ${LEVEL_NAME}\"\n    mv \"${BACKUP_DIR}/${LEVEL_NAME}\" /mnt/server/\n  fi\n\n  for f in server.properties eula.txt ops.txt whitelist.txt banned-players.json banned-ips.json ops.json whitelist.json usercache.json; do\n    if [[ -f \"${BACKUP_DIR}/${f}\" ]]; then\n      echo \"Restoring file: ${f}\"\n      mv \"${BACKUP_DIR}/${f}\" /mnt/server/\n    fi\n  done\nfi\n\nrm -rf \"${BACKUP_DIR}\"\n\n# Ensure EULA accepted (panel also supports this via the 'eula' feature)\nif [[ -f eula.txt ]]; then\n  if grep -q '^eula=' eula.txt; then\n    sed -i 's/^eula=.*/eula=true/' eula.txt\n  else\n    echo \"eula=true\" >> eula.txt\n  fi\nelse\n  echo \"eula=true\" > eula.txt\nfi\n\n# Make helper scripts executable if they exist (optional)\nchmod +x startserver*.sh serverstart*.sh 2>/dev/null || true\n\n# Validate expected jar exists\nif [[ ! -f \"${SERVER_JARFILE}\" ]]; then\n  echo \"WARNING: SERVER_JARFILE='${SERVER_JARFILE}' not found after install.\"\n  echo \"If your ServerPack uses a different jar name, update SERVER_JARFILE in the Startup variables.\"\n  ls -la\nfi\n\necho \"GTNH installation/update complete (pack version: ${RESOLVED_VERSION}).\"\n",
+            "container": "ghcr.io/pelican-eggs/installers:java_8",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "GTNH Version",
+            "description": "Set to 'latest' to always install/update to the newest Java 17-25 ServerPack on reinstall, or set a specific version like '2.8.4'.",
+            "env_variable": "GTNH_VERSION",
+            "default_value": "latest",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "regex:/^(latest|[0-9]+\\.[0-9]+\\.[0-9]+)$/"
+            ],
+            "sort": 2
+        },
+        {
+            "name": "Install Mode",
+            "description": "update = preserve world and key config while replacing GTNH pack folders; wipe = delete all files before installing.",
+            "env_variable": "GTNH_INSTALL_MODE",
+            "default_value": "update",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "in:update,wipe"
+            ],
+            "sort": 3
+        },
+        {
+            "name": "Java Additional Args",
+            "description": "Extra JVM/server args. Default mirrors common GTNH guidance: -Dfml.readTimeout=180 @java9args.txt",
+            "env_variable": "JAVA_ADDITIONAL_ARGS",
+            "default_value": "-Dfml.readTimeout=180 @java9args.txt",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "nullable",
+                "string",
+                "max:512"
+            ],
+            "sort": 4
+        },
+        {
+            "name": "Server Jar File",
+            "description": "The jar to launch (GTNH ServerPack default is 'lwjgl3ify-forgePatches.jar').",
+            "env_variable": "SERVER_JARFILE",
+            "default_value": "lwjgl3ify-forgePatches.jar",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "regex:/^([\\w\\d._-]+)(\\.jar)$/"
+            ],
+            "sort": 1
+        }
+    ]
+}
